@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wellbeing Score</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500&family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#07060a; --glass:rgba(22,14,18,.58); --line:rgba(255,200,150,.12);
+          --text:#f6efe9; --muted:#b9a79d; --warm:#ffb36b; --gold:#ffd27a; }
+  *{ box-sizing:border-box; }
+  html{ background:var(--ink); }
+  body{ margin:0; min-height:100%; color:var(--text);
+        font-family:Manrope,system-ui,sans-serif;
+        background:
+          radial-gradient(55% 50% at 20% 85%, rgba(255,120,70,.20), transparent 70%),
+          radial-gradient(40% 40% at 88% 8%, rgba(255,190,110,.12), transparent 70%),
+          var(--ink); }
+  #scene{ position:fixed; inset:0; width:100vw; height:100vh; z-index:0; }
+  .layout{ position:relative; z-index:1; min-height:100vh; display:grid;
+           grid-template-columns:minmax(0,1fr) min(420px,100%); gap:32px; align-items:center;
+           padding:clamp(20px,4vw,48px); }
+  .hero{ align-self:end; padding-bottom:4vh; }
+  h1{ font-family:Fraunces,serif; font-weight:300; font-size:clamp(48px,7.5vw,112px);
+      line-height:.92; letter-spacing:-.03em; margin:0; }
+  .lede{ color:var(--muted); max-width:34ch; line-height:1.55; margin:22px 0 0; }
+  .readout{ margin-top:56px; display:inline-block; transform-style:preserve-3d;
+            transition:transform .3s ease-out; }
+  .score{ font-family:Fraunces,serif; font-weight:300; font-size:clamp(84px,12vw,184px);
+          line-height:1; font-variant-numeric:tabular-nums;
+          text-shadow:0 0 50px rgba(255,160,90,.35); }
+  .band{ color:var(--gold); font-size:18px; margin-top:6px; }
+  .panel{ background:var(--glass); border:1px solid var(--line); border-radius:24px; padding:28px;
+          backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+          max-height:calc(100vh - 2*clamp(20px,4vw,48px)); overflow:auto; }
+  .panel h2{ font-family:Fraunces,serif; font-weight:500; font-size:26px; margin:0 0 6px; }
+  .panel > p{ margin:0 0 22px; color:var(--muted); font-size:14px; line-height:1.5; }
+  form{ display:grid; gap:18px; }
+  label{ display:grid; gap:8px; font-size:14px; }
+  .row{ display:flex; justify-content:space-between; color:var(--muted); }
+  output{ color:var(--text); font-variant-numeric:tabular-nums; }
+  input[type=range]{ width:100%; accent-color:var(--warm); }
+  select{ background:rgba(255,255,255,.04); color:var(--text); border:1px solid var(--line);
+          border-radius:12px; padding:11px 12px; font:inherit; }
+  option{ background:#1a1116; }
+  .note{ font-size:12px; color:var(--muted); margin:22px 0 0; line-height:1.5; }
+  #err{ color:#ff9e9e; font-size:14px; min-height:1.2em; margin-top:8px; }
+
+  /* Panel scrollbar */
+  .panel{ scrollbar-gutter:stable; }
+  .panel::-webkit-scrollbar{ width:8px; }
+  .panel::-webkit-scrollbar-track{ background:transparent; margin:16px 0; }
+  .panel::-webkit-scrollbar-thumb{ background:rgba(255,179,107,.4); border-radius:999px;
+                                  border:2px solid transparent; background-clip:padding-box; }
+  .panel::-webkit-scrollbar-thumb:hover{ background:rgba(255,210,122,.8); background-clip:padding-box; }
+  @supports not selector(::-webkit-scrollbar){
+    .panel{ scrollbar-width:thin; scrollbar-color:rgba(255,179,107,.5) transparent; }
+  }
+    /* Whole page scrollbar */
+  html{ scrollbar-gutter:stable; }
+  html::-webkit-scrollbar{ width:8px; }
+  html::-webkit-scrollbar-track{ background:transparent; margin:16px 0; }
+  html::-webkit-scrollbar-thumb{ background:rgba(255,179,107,.4); border-radius:999px;
+                                 border:2px solid transparent; background-clip:padding-box; }
+  html::-webkit-scrollbar-thumb:hover{ background:rgba(255,210,122,.8); background-clip:padding-box; }
+  @supports not selector(::-webkit-scrollbar){
+    html{ scrollbar-width:thin; scrollbar-color:rgba(255,179,107,.5) transparent; }
+  }
+
+  @media (max-width:900px){ .layout{ grid-template-columns:1fr; align-items:start; }
+                            .panel{ max-height:none; } }
+  @media (prefers-reduced-motion:reduce){ .readout{ transition:none; } }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<main class="layout">
+  <section class="hero">
+    <h1>Wellbeing<br>Score</h1>
+    <p class="lede">Rest is not a reward for finishing your work. A calm mind is the place where everything else grows.</p>
+    <div class="readout" id="readout">
+      <div class="score" id="score">&ndash;</div>
+      <div class="band" id="band">Loading model</div>
+    </div>
+  </section>
+  <aside class="panel">
+    <h2>Daily habits</h2>
+    <p>Move any control. Your mental health prediction refreshes as you go.</p>
+    <form id="form"></form>
+    <p class="note">This is a statistical estimate from survey-style data and not medical advice or a diagnosis.</p>
+    <div id="err" role="status"></div>
+  </aside>
+</main>
+
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+
+// Field definitions. Select options come from /api/options, so the server is the single source of truth.
+const FIELDS = [
+  { key: "Age", label: "Age", min: 18, max: 24, step: 1, value: 21 },
+  { key: "Avg_Daily_Usage_Hours", label: "Social media per day (hours)", min: 1, max: 9, step: 0.1, value: 5 },
+  { key: "Daily_Unlocks", label: "Phone unlocks per day", min: 60, max: 280, step: 1, value: 170 },
+  { key: "Study_Hours", label: "Study hours per day", min: 0, max: 9, step: 0.1, value: 3 },
+  { key: "Physical_Activity_Hours", label: "Physical activity (hours)", min: 0, max: 4, step: 0.1, value: 1.8 },
+  { key: "Sleep_Hours_Per_Night", label: "Sleep (hours)", min: 4, max: 10, step: 0.1, value: 6.6 },
+  { key: "Stress_Level", label: "Stress level", select: "Medium" },
+  { key: "Gender", label: "Gender", select: "Female" },
+  { key: "Academic_Level", label: "Academic level", select: "Undergraduate" },
+  { key: "Most_Used_Platform", label: "Most used platform", select: "Instagram" },
+  { key: "Purpose_Of_Use", label: "Main purpose of use", select: "Entertainment" },
+  { key: "Country", label: "Country", select: "India" },
+];
+
+const form = document.getElementById("form");
+const opts = await (await fetch("/api/options")).json();
+
+for (const f of FIELDS) {
+  const label = document.createElement("label");
+  if (f.select) {
+    const items = opts[f.key].map(o => `<option${o === f.select ? " selected" : ""}>${o}</option>`).join("");
+    label.innerHTML = `${f.label}<select name="${f.key}">${items}</select>`;
+  } else {
+    label.innerHTML = `<span class="row"><span>${f.label}</span><output>${f.value}</output></span>` +
+      `<input type="range" name="${f.key}" min="${f.min}" max="${f.max}" step="${f.step}" value="${f.value}">`;
+  }
+  form.append(label);
+}
+
+const readout = document.getElementById("readout");
+const scoreEl = document.getElementById("score");
+const bandEl = document.getElementById("band");
+const err = document.getElementById("err");
+
+// Warm palette: low estimates sit in rose and ember, high estimates shift toward gold and cream.
+const STOPS = [0xff4f6d, 0xff7a3d, 0xffb347, 0xffd978, 0xfff3d0].map(h => new THREE.Color(h));
+const tmp = new THREE.Color();
+function palette(t) {
+  const x = Math.min(Math.max(t, 0), 1) * (STOPS.length - 1);
+  const i = Math.min(Math.floor(x), STOPS.length - 2);
+  return tmp.copy(STOPS[i]).lerp(STOPS[i + 1], x - i);
+}
+
+const goal = { warmth: 0.5 };
+
+function collect() {
+  return Object.fromEntries(FIELDS.map(f => {
+    const el = form.elements[f.key];
+    return [f.key, f.select ? el.value : Number(el.value)];
+  }));
+}
+
+function showScore(score) {
+  const n = Math.min(Math.max((score - 3) / 7, 0), 1); // maps roughly 3 to 10 onto 0 to 1
+  scoreEl.textContent = score.toFixed(2);
+  bandEl.textContent = n < 0.4 ? "Lower estimate" : n < 0.7 ? "Middle estimate" : "Higher estimate";
+  goal.warmth = n;
+}
+
+async function predict() {
+  try {
+    const res = await fetch("/api/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collect()),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the values and try again.");
+    err.textContent = "";
+    showScore(data.score);
+  } catch (e) {
+    err.textContent = e.message;
+  }
+}
+
+let timer;
+form.addEventListener("input", e => {
+  if (e.target.type === "range") {
+    e.target.closest("label").querySelector("output").textContent = e.target.value;
+  }
+  clearTimeout(timer);
+  timer = setTimeout(predict, 220);
+});
+
+// ---- Brain geometry (procedural, no model file needed) ----
+function sphereDir() {
+  const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+  return [r * Math.cos(a), u, r * Math.sin(a)];
+}
+
+// Small bumps across the surface suggest folds (gyri and sulci).
+function wobble(d) {
+  return 1 + 0.06 * Math.sin(d[0] * 9 + d[1] * 4) * Math.cos(d[2] * 7) + 0.03 * Math.sin(d[1] * 16 - d[2] * 5);
+}
+
+function brainPoint() {
+  const roll = Math.random();
+  if (roll < 0.06) {                       // brainstem
+    const a = Math.random() * Math.PI * 2;
+    const y = -0.42 - Math.random() * 0.7;
+    return [Math.cos(a) * 0.13, y, Math.sin(a) * 0.13 - 0.18];
+  }
+  if (roll < 0.2) {                        // cerebellum
+    const d = sphereDir(), w = wobble(d);
+    return [d[0] * 0.42 * w, -0.55 + d[1] * 0.24 * w, -0.6 + d[2] * 0.3 * w];
+  }
+  const d = sphereDir(), w = wobble(d);    // cerebral hemispheres with a midline fissure
+  const y = d[1] * 0.72 * w;
+  const flat = y < -0.25 ? 0.82 : 1;       // flatter underside
+  const side = Math.random() < 0.5 ? -1 : 1;
+  return [side * (0.06 + Math.abs(d[0]) * 0.8) * w * flat, y, d[2] * 1.0 * w * flat];
+}
+
+// ---- 3D scene ----
+const canvas = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+
+const SCALE = 2.0;
+const COUNT = 5200;
+const base = new Float32Array(COUNT * 3);  // resting positions
+const pos = new Float32Array(COUNT * 3);   // live positions
+const col = new Float32Array(COUNT * 3);   // live colors
+const tone = new Float32Array(COUNT);      // 0 to 1, higher points are golder
+const seeds = new Float32Array(COUNT);
+
+for (let i = 0; i < COUNT; i++) {
+  const p = brainPoint();
+  base.set([p[0] * SCALE, p[1] * SCALE, p[2] * SCALE], i * 3);
+  tone[i] = Math.min(Math.max(((p[1] + 0.8) / 1.6) * 0.7 + Math.random() * 0.3, 0), 1);
+  seeds[i] = Math.random() * 100;
+}
+pos.set(base);
+
+const brainGeo = new THREE.BufferGeometry();
+brainGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+brainGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+const brainMat = new THREE.PointsMaterial({
+  size: 0.04, vertexColors: true, transparent: true, opacity: 0.95,
+  depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const brain = new THREE.Points(brainGeo, brainMat);
+
+// Warm dust drifting around the brain
+const SPARK_N = 320;
+const sparkPos = new Float32Array(SPARK_N * 3);
+for (let i = 0; i < SPARK_N; i++) {
+  const d = sphereDir(), r = 3.0 + Math.random() * 1.6;
+  sparkPos.set([d[0] * r, d[1] * r, d[2] * r], i * 3);
+}
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+const sparkMat = new THREE.PointsMaterial({
+  size: 0.03, color: 0xffc27a, transparent: true, opacity: 0.55,
+  depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const sparks = new THREE.Points(sparkGeo, sparkMat);
+
+// Soft warm glow behind the brain
+function makeHalo(size, opacity) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d");
+  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grd.addColorStop(0, "rgba(255,190,110,0.9)");
+  grd.addColorStop(0.35, "rgba(255,120,90,0.25)");
+  grd.addColorStop(1, "rgba(255,90,60,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(c), transparent: true, opacity,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  sprite.scale.set(size, size, 1);
+  return sprite;
+}
+const halo = makeHalo(7.5, 0.6);
+const halo2 = makeHalo(4.2, 0.35);
+
+const ringMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, color: 0xffb36b });
+const ringA = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.008, 8, 220), ringMat);
+const ringB = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.008, 8, 220), ringMat);
+
+const orb = new THREE.Group();
+orb.add(halo, halo2, brain, sparks, ringA, ringB);
+scene.add(orb);
+
+const pointer = { x: 0, y: 0 };
+addEventListener("pointermove", e => {
+  pointer.x = e.clientX / innerWidth - 0.5;
+  pointer.y = e.clientY / innerHeight - 0.5;
+  readout.style.transform = `rotateX(${-pointer.y * 12}deg) rotateY(${pointer.x * 16}deg)`;
+});
+
+function resize() {
+  const wide = innerWidth > 900;
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.position.z = wide ? 8 : 13;
+  camera.updateProjectionMatrix();
+  orb.position.x = wide ? -1.9 : 0;
+}
+addEventListener("resize", resize);
+resize();
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clock = new THREE.Clock();
+let warmth = goal.warmth;
+
+function tick() {
+  const t = clock.getElapsedTime() * (calm ? 0.3 : 1);
+  warmth += (goal.warmth - warmth) * 0.035;
+  const shift = (warmth - 0.5) * 0.8;            // higher scores push the palette toward gold
+  const restless = 0.006 + (1 - warmth) * 0.012; // lower scores make the brain fidget more
+
+  for (let i = 0; i < COUNT; i++) {
+    const s = seeds[i];
+    const k = 1 + Math.sin(t * 1.2 + s) * 0.012 + Math.sin(t * 3.1 + s * 2.3) * restless;
+    pos[i * 3] = base[i * 3] * k;
+    pos[i * 3 + 1] = base[i * 3 + 1] * k;
+    pos[i * 3 + 2] = base[i * 3 + 2] * k;
+
+    palette(tone[i] + shift);
+    const p = 0.72 + 0.28 * Math.sin(t * 1.7 + s * 0.9);   // soft firing pulse
+    col[i * 3] = tmp.r * p;
+    col[i * 3 + 1] = tmp.g * p;
+    col[i * 3 + 2] = tmp.b * p;
+  }
+  brainGeo.attributes.position.needsUpdate = true;
+  brainGeo.attributes.color.needsUpdate = true;
+
+  halo.material.opacity = 0.5 + warmth * 0.35 + Math.sin(t * 1.3) * 0.05;
+  halo2.material.opacity = 0.25 + warmth * 0.25;
+  ringMat.color.copy(palette(0.6 + warmth * 0.4));
+
+  orb.rotation.y = t * 0.12 + pointer.x * 0.6;
+  orb.rotation.x = pointer.y * 0.4;
+  orb.rotation.z = -0.05;
+  sparks.rotation.y = -t * 0.05;
+  ringA.rotation.set(Math.PI / 2.6, t * 0.25, 0);
+  ringB.rotation.set(t * 0.18, 0, Math.PI / 3.2);
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+tick();
+predict();
+</script>
+</body>
+</html>
